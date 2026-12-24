@@ -102,14 +102,12 @@ with identical data and queried using identical queries.
 
 ## Installation
 
-TSBS is a collection of Go programs (with some auxiliary bash and Python
-scripts). The easiest way to get and install the Go programs is to use
-`go get` and then `make all` to install all binaries:
+TSBS requires Go 1.25 or later and Make. From a checkout of this repository,
+run the following command to build the binaries in `bin/` and install them
+in `$GOBIN` (by default, `$(go env GOPATH)/bin`).
+
 ```bash
-# Fetch TSBS and its dependencies
-$ go get github.com/timescale/tsbs
-$ cd $GOPATH/src/github.com/timescale/tsbs
-$ make
+make all
 ```
 
 ## How to use TSBS
