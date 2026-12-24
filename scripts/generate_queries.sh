@@ -15,12 +15,20 @@ BULK_DATA_DIR=${BULK_DATA_DIR:-"/tmp/bulk_queries"}
 USE_JSON=${USE_JSON:-false}
 USE_TAGS=${USE_TAGS:-true}
 USE_TIME_BUCKET=${USE_TIME_BUCKET:-true}
+SAME_WITH_TIMESCALEDB=${SAME_WITH_TIMESCALEDB:-false}
 
 # Space-separated list of target DB formats to generate
 FORMATS=${FORMATS:-"timescaledb"}
+if [[ " ${FORMATS} " == *" iotdb "* ]]; then
+    source "$(dirname "$0")/iotdb_common.sh" || exit 1
+    configure_iotdb
+fi
+
+# What set of data to generate: devops (multiple data), cpu-only (cpu-usage data), iot (truck data)
+USE_CASE=${USE_CASE:-"cpu-only"}
 
 # All available for generation query types (sorted alphabetically)
-QUERY_TYPES_ALL="\
+QUERY_TYPES_DEVOPS_ALL="\
 cpu-max-all-1 \
 cpu-max-all-8 \
 double-groupby-1 \
@@ -37,11 +45,35 @@ single-groupby-5-1-1 \
 single-groupby-5-1-12 \
 single-groupby-5-8-1"
 
-# What query types to generate
-QUERY_TYPES=${QUERY_TYPES:-$QUERY_TYPES_ALL}
+QUERY_TYPES_IOT_ALL="\
+avg-daily-driving-duration \
+avg-daily-driving-session \
+avg-load \
+avg-vs-projected-fuel-consumption \
+breakdown-frequency \
+daily-activity \
+high-load \
+last-loc \
+long-daily-sessions \
+long-driving-sessions \
+low-fuel \
+single-last-loc \
+stationary-trucks"
+
+if [[ "${USE_CASE}" == "iot" ]]; then
+    QUERY_TYPES_ALL="${QUERY_TYPES_IOT_ALL}"
+else
+    QUERY_TYPES_ALL="${QUERY_TYPES_DEVOPS_ALL}"
+fi
 
 # Number of hosts to generate data about
 SCALE=${SCALE:-"4000"}
+
+# Include the 32-host query only when the IoTDB dataset has enough hosts.
+if [[ " ${FORMATS} " == *" iotdb "* && "${SQL_DIALECT}" == "table" && "${USE_CASE}" != "iot" && "${SCALE}" -ge 32 ]]; then
+    QUERY_TYPES_ALL+=" cpu-max-all-32-24"
+fi
+QUERY_TYPES=${QUERY_TYPES:-$QUERY_TYPES_ALL}
 
 # Number of queries to generate
 QUERIES=${QUERIES:-"1000"}
@@ -53,9 +85,6 @@ SEED=${SEED:-"123"}
 TS_START=${TS_START:-"2016-01-01T00:00:00Z"}
 TS_END=${TS_END:-"2016-01-04T00:00:01Z"}
 
-# What set of data to generate: devops (multiple data), cpu-only (cpu-usage data)
-USE_CASE=${USE_CASE:-"cpu-only"}
-
 # Ensure DATA DIR available
 mkdir -p ${BULK_DATA_DIR}
 chmod a+rwx ${BULK_DATA_DIR}
@@ -66,7 +95,13 @@ set -eo pipefail
 # Loop over all requested queries types and generate data
 for QUERY_TYPE in ${QUERY_TYPES}; do
     for FORMAT in ${FORMATS}; do
-        DATA_FILE_NAME="queries_${FORMAT}_${QUERY_TYPE}_${EXE_FILE_VERSION}_${QUERIES}_${SCALE}_${SEED}_${TS_START}_${TS_END}_${USE_CASE}.dat.gz"
+        FILE_PREFIX="${FORMAT}"
+        FORMAT_ARGS=()
+        if [[ "${FORMAT}" == "iotdb" ]]; then
+            FILE_PREFIX="${IOTDB_FILE_PREFIX}"
+            FORMAT_ARGS=("${IOTDB_FLAGS[@]}" --same-with-timescaledb="${SAME_WITH_TIMESCALEDB}")
+        fi
+        DATA_FILE_NAME="queries_${FILE_PREFIX}_${QUERY_TYPE}_${EXE_FILE_VERSION}_${QUERIES}_${SCALE}_${SEED}_${TS_START}_${TS_END}_${USE_CASE}.dat.gz"
         if [ -f "${DATA_FILE_NAME}" ]; then
             echo "WARNING: file ${DATA_FILE_NAME} already exists, skip generating new data"
         else
@@ -90,11 +125,12 @@ for QUERY_TYPE in ${QUERY_TYPES}; do
                 --timescale-use-tags=${USE_TAGS} \
                 --timescale-use-time-bucket=${USE_TIME_BUCKET} \
                 --clickhouse-use-tags=${USE_TAGS} \
+                "${FORMAT_ARGS[@]}" \
             | gzip  > ${DATA_FILE_NAME}
 
             trap - EXIT
             # Make short symlink for convenience
-            SYMLINK_NAME="${FORMAT}-${QUERY_TYPE}-queries.gz"
+            SYMLINK_NAME="${FILE_PREFIX}-${QUERY_TYPE}-queries.gz"
 
             rm -f ${SYMLINK_NAME} 2> /dev/null
             ln -s ${DATA_FILE_NAME} ${SYMLINK_NAME}
