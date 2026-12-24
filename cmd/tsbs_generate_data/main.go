@@ -4,13 +4,13 @@
 // Cassandra CSV format
 // ClickHouse pseudo-CSV format (the same as for TimescaleDB)
 // InfluxDB bulk load format
+// IoTDB pseudo-CSV format (tree or table)
 // MongoDB BSON format
 // TimescaleDB pseudo-CSV format (the same as for ClickHouse)
 // VictoriaMetrics bulk load format (the same as for InfluxDB)
 
 // Supported use cases:
-// devops: scale is the number of hosts to simulate, with log messages
-//         every log-interval seconds.
+// devops: scale is the number of hosts to simulate at each log interval.
 // cpu-only: same as `devops` but only generate metrics for CPU
 package main
 
@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/pprof"
+	"strings"
 
 	"github.com/blagojts/viper"
 	"github.com/spf13/pflag"
@@ -37,6 +38,9 @@ var (
 
 // Parse args:
 func init() {
+	pflag.CommandLine.SetNormalizeFunc(func(f *pflag.FlagSet, name string) pflag.NormalizedName {
+		return pflag.NormalizedName(strings.ReplaceAll(name, "_", "-"))
+	})
 	config.AddToFlagSet(pflag.CommandLine)
 
 	pflag.String("profile-file", "", "File to which to write go profiling data")
@@ -67,7 +71,8 @@ func main() {
 	target := initializers.GetTarget(config.Format)
 	err := dg.Generate(config, target)
 	if err != nil {
-		fmt.Printf("error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
 	}
 }
 
