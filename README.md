@@ -11,6 +11,7 @@ Current databases supported:
 + ClickHouse [(supplemental docs)](docs/clickhouse.md)
 + CrateDB [(supplemental docs)](docs/cratedb.md)
 + InfluxDB [(supplemental docs)](docs/influx.md)
++ Apache IoTDB [(supplemental docs)](docs/iotdb.md)
 + MongoDB [(supplemental docs)](docs/mongo.md)
 + QuestDB [(supplemental docs)](docs/questdb.md)
 + SiriDB [(supplemental docs)](docs/siridb.md)
@@ -75,6 +76,8 @@ cases are implemented for each database:
 |ClickHouse|X||
 |CrateDB|X||
 |InfluxDB|X|X|
+|IoTDB (table, default)|X|X|
+|IoTDB (tree)|X||
 |MongoDB|X|
 |QuestDB|X|X
 |SiriDB|X|
@@ -92,8 +95,8 @@ query execution performance. (It currently does not measure
 concurrent insert and query performance, which is a future priority.)
 To accomplish this in a fair way, the data to be inserted and the
 queries to run are pre-generated and native Go clients are used
-wherever possible to connect to each database (e.g., `mgo` for MongoDB, 
-`aws sdk` for Timestream).
+wherever possible to connect to each database (e.g., `mgo` for MongoDB,
+`aws sdk` for Timestream, `iotdb-client-go` for IoTDB).
 
 Although the data is randomly generated, TSBS data and queries are
 entirely deterministic. By supplying the same PRNG (pseudo-random number
@@ -102,14 +105,12 @@ with identical data and queried using identical queries.
 
 ## Installation
 
-TSBS is a collection of Go programs (with some auxiliary bash and Python
-scripts). The easiest way to get and install the Go programs is to use
-`go get` and then `make all` to install all binaries:
+TSBS requires Go 1.25 or later and Make. From a checkout of this repository,
+run the following command to build the binaries in `bin/` and install them
+in `$GOBIN` (by default, `$(go env GOPATH)/bin`).
+
 ```bash
-# Fetch TSBS and its dependencies
-$ go get github.com/timescale/tsbs
-$ cd $GOPATH/src/github.com/timescale/tsbs
-$ make
+make all
 ```
 
 ## How to use TSBS
@@ -134,8 +135,8 @@ Variables needed:
 1. an end time. E.g., `2016-01-04T00:00:00Z`
 1. how much time should be between each reading per device, in seconds. E.g., `10s`
 1. and which database(s) you want to generate for. E.g., `timescaledb`
- (choose from `cassandra`, `clickhouse`, `cratedb`, `influx`, `mongo`, `questdb`, `siridb`,
-  `timescaledb` or `victoriametrics`)
+ (choose from `cassandra`, `clickhouse`, `cratedb`, `influx`, `iotdb`, `mongo`,
+  `questdb`, `siridb`, `timescaledb` or `victoriametrics`)
 
 Given the above steps you can now generate a dataset (or multiple
 datasets, if you chose to generate for multiple databases) that can
@@ -216,9 +217,9 @@ db specific executables `tsbs_load_*`
 
 #### Using the unified `tsbs_load` executable
 
-The `tsbs_load` executable can load data in any of the supported databases.
-It can use a pregenerated data file as input, or simulate the data on the 
-fly. 
+The `tsbs_load` executable supports pregenerated files and on-the-fly
+simulation for databases with a unified loader. For [Apache IoTDB](docs/iotdb.md),
+use the dedicated `tsbs_load_iotdb` command with a pregenerated file.
 
 You first start by generating a config yaml file populated with the default
 values for each property with:

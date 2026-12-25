@@ -7,7 +7,7 @@ for inserting, and on Go binaries generated from Influx's benchmark suite.
 Usage flags:
     -b      Sets the batch size for inserting (default: 10000)
 
-    -d      Database to benchmark. Valid values: cassandra, influx, timescaledb, postgres
+    -d      Database to benchmark. Valid values: cassandra, influx, iotdb, timescaledb, postgres
 
     -e      Extra flags to pass to pass to query benchmarker, e.g., "-show-explain -debug 9"
 
@@ -18,7 +18,7 @@ Usage flags:
 
     -l      Directory where input files are located. They should be named
             `[database]-data.gz` (default: /tmp)
-            
+
     -n      Number of queries to run for each query type (default: 1000)
 
     -o      Directory where query files are located (default: /tmp/queries)
@@ -53,7 +53,7 @@ cat /tmp/queries/timescaledb-single-groupby-5-1-12-queries.gz | gunzip | tsbs_ru
 import argparse
 import os
 
-def get_load_str(load_dir, label, batch_size, workers, hostname):
+def get_load_str(load_dir, label, batch_size, workers, hostname, sql_dialect='table', timestamp_precision='ms'):
     '''Writes a script line corresponding to loading data into a database'''
     logfilename = 'load_{}_{}_{}.out'.format(label, workers, batch_size)
     prefix = 'NUM_WORKERS={} BATCH_SIZE={} BULK_DATA_DIR={} DATABASE_HOST={}'.format(workers, batch_size, load_dir, hostname)
@@ -67,9 +67,11 @@ def get_load_str(load_dir, label, batch_size, workers, hostname):
         return prefix + ' USE_HYPERTABLE=true ' + suffix
     elif label == "postgres":
         return prefix + ' USE_HYPERTABLE=false ' + suffix
+    elif label == 'iotdb':
+        return prefix + ' SQL_DIALECT={} TIMESTAMP_PRECISION={} '.format(sql_dialect, timestamp_precision) + suffix
 
 
-def get_query_str(queryfile, label, workers, limit, hostname, extra_query_args):
+def get_query_str(queryfile, label, workers, limit, hostname, extra_query_args, sql_dialect='table', timestamp_precision='ms'):
     '''Writes a script line corresponding to executing a query on a database'''
     limit_arg = '--max-queries={}'.format(limit) if limit is not None else ''
     output_file = 'query_{}_{}'.format(label, queryfile.split('/')[-1]).split('.')[0]
@@ -83,11 +85,13 @@ def get_query_str(queryfile, label, workers, limit, hostname, extra_query_args):
     elif label == 'timescaledb' or label == 'postgres':
         # TimescaleDB needs the connection string
         extra_args = '--hosts="{}" --postgres="{}"'.format(hostname, 'user=postgres sslmode=disable')
+    elif label == 'iotdb':
+        extra_args = '--host="{}" --sql-dialect={} --timestamp-precision={}'.format(hostname, sql_dialect, timestamp_precision)
 
     return 'cat {} | gunzip | tsbs_run_queries_{} --workers={} {} {} {} | tee {}.out'.format(
         queryfile, benchmarker, workers, limit_arg, extra_args, extra_query_args, output_file)
 
-def load_queries_file_names(filename, label, query_dir):
+def load_queries_file_names(filename, label, query_dir, sql_dialect='table', timestamp_precision='ms'):
     '''Gets the list of files containing benchmark queries'''
 
     l = list()
@@ -98,27 +102,29 @@ def load_queries_file_names(filename, label, query_dir):
                 n = label
                 if label == 'postgres':
                     n = 'timescaledb'
+                elif label == 'iotdb' and sql_dialect != 'tree':
+                    n = 'iotdb_{}_{}'.format(sql_dialect, timestamp_precision)
                 l.append(os.path.join(query_dir, "{}-{}-queries.gz".format(n, query.strip())))
 
     return l
 
-def generate_run_file(queries_file, query_dir, load_dir, db_name, batch_size, limit, workers, hostname, extra_query_args):
+def generate_run_file(queries_file, query_dir, load_dir, db_name, batch_size, limit, workers, hostname, extra_query_args, sql_dialect='table', timestamp_precision='ms'):
     '''Writes a bash script file to run load/query tests'''
 
     print('#!/bin/bash')
     queries = []
     if queries_file is not None:
-        queries = load_queries_file_names(queries_file, db_name, query_dir)
+        queries = load_queries_file_names(queries_file, db_name, query_dir, sql_dialect, timestamp_precision)
 
     if load_dir is not None:
         print("# Load data")
-        print(get_load_str(load_dir, db_name, batch_size, workers, hostname))
+        print(get_load_str(load_dir, db_name, batch_size, workers, hostname, sql_dialect, timestamp_precision))
         print("")
 
     if len(queries) > 0:
         print("# Queries")
         for query in queries:
-            print(get_query_str(query, db_name, workers, limit, hostname, extra_query_args))
+            print(get_query_str(query, db_name, workers, limit, hostname, extra_query_args, sql_dialect, timestamp_precision))
             print("")
 
 
@@ -149,8 +155,17 @@ if __name__ == "__main__":
         type=str, help='Hostname of the database')
     parser.add_argument('-w', dest='workers', default=4, type=int,
         help='Number of workers to use for inserts and queries')
+    parser.add_argument('-sql_dialect', '--sql_dialect', '--sql-dialect', dest='sql_dialect',
+        default='table', choices=['tree', 'table'], type=str.lower,
+        help='SQL dialect for IoTDB (tree or table, default: table)')
+
+    parser.add_argument('-timestamp_precision', '--timestamp_precision', '--timestamp-precision',
+        default='ms', choices=['ms', 'us', 'ns'], type=str.lower,
+        help='IoTDB table timestamp precision')
 
     args = parser.parse_args()
+    if args.db_name == 'iotdb' and args.sql_dialect == 'tree' and args.timestamp_precision != 'ms':
+        parser.error('--timestamp-precision=us or ns requires --sql-dialect=table')
 
     if args.db_name is None:
         print("Usage: generate_query_run.py -d db_name")
@@ -165,4 +180,6 @@ if __name__ == "__main__":
         args.max_queries,
         args.workers,
         args.hostname,
-        args.extra_query_args)
+        args.extra_query_args,
+        args.sql_dialect,
+        args.timestamp_precision)

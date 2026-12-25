@@ -14,6 +14,7 @@ import (
 	"github.com/timescale/tsbs/pkg/data/usecases/common"
 	"github.com/timescale/tsbs/pkg/targets"
 	"github.com/timescale/tsbs/pkg/targets/constants"
+	"github.com/timescale/tsbs/pkg/targets/iotdb"
 )
 
 // Error messages when using a DataGenerator
@@ -136,10 +137,14 @@ func (g *DataGenerator) getSerializer(sim common.Simulator, target targets.Imple
 	case constants.FormatTimescaleDB:
 		g.writeHeader(sim.Headers())
 	}
-	return target.Serializer(), nil
+	serializer := target.Serializer()
+	if s, ok := serializer.(*iotdb.Serializer); ok {
+		s.TimestampPrecision = g.config.TimestampPrecision
+	}
+	return serializer, nil
 }
 
-//TODO should be implemented in targets package
+// TODO should be implemented in targets package
 func (g *DataGenerator) writeHeader(headers *common.GeneratedDataHeaders) {
 	g.bufOut.WriteString("tags")
 

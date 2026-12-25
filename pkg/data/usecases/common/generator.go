@@ -2,11 +2,13 @@ package common
 
 import (
 	"fmt"
+	"strings"
+	"time"
+
 	"github.com/spf13/pflag"
 	"github.com/timescale/tsbs/internal/utils"
 	"github.com/timescale/tsbs/pkg/targets/constants"
-	"strings"
-	"time"
+	"github.com/timescale/tsbs/pkg/targets/iotdb/precision"
 )
 
 // Generator is a single entity which generates data from its respective measurements.
@@ -102,8 +104,10 @@ type GeneratorConfig interface {
 // options shared across different types of Generators. These include things like
 // the data format (i.e., which database system is this for), a PRNG seed, etc.
 type BaseConfig struct {
-	Format string `yaml:"format,omitempty" mapstructure:"format,omitempty"`
-	Use    string `yaml:"use-case" mapstructure:"use-case"`
+	Format             string         `yaml:"format,omitempty" mapstructure:"format,omitempty"`
+	Use                string         `yaml:"use-case" mapstructure:"use-case"`
+	SqlDialect         string         `yaml:"sql-dialect,omitempty" mapstructure:"sql-dialect"`
+	TimestampPrecision precision.Unit `yaml:"timestamp-precision,omitempty" mapstructure:"timestamp-precision"`
 
 	Scale uint64
 
@@ -118,6 +122,8 @@ type BaseConfig struct {
 func (c *BaseConfig) AddToFlagSet(fs *pflag.FlagSet) {
 	fs.String("format", "", fmt.Sprintf("Format to generate. (choices: %s)", strings.Join(constants.SupportedFormats(), ", ")))
 	fs.String("use-case", "", fmt.Sprintf("Use case to generate."))
+	fs.String("sql-dialect", "table", "IoTDB only: 'tree' or 'table'")
+	precision.AddFlag(fs, "")
 
 	fs.Uint64("scale", 1, "Scaling value specific to use case (e.g., devices in 'devops').")
 
@@ -144,6 +150,20 @@ func (c *BaseConfig) Validate() error {
 
 	if !utils.IsIn(c.Use, UseCaseChoices) {
 		return fmt.Errorf(errBadUseFmt, c.Use)
+	}
+
+	if c.SqlDialect != "" && !strings.EqualFold(c.SqlDialect, "tree") && !strings.EqualFold(c.SqlDialect, "table") {
+		return fmt.Errorf("invalid sql-dialect %q: must be 'tree' or 'table'", c.SqlDialect)
+	}
+	if c.Format == constants.FormatIoTDB {
+		if c.SqlDialect == "" {
+			c.SqlDialect = "table"
+		}
+		unit, err := precision.Parse(string(c.TimestampPrecision), c.SqlDialect)
+		if err != nil {
+			return err
+		}
+		c.TimestampPrecision = unit
 	}
 
 	return nil

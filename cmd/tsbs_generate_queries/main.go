@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/timescale/tsbs/pkg/query/config"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/blagojts/viper"
@@ -72,6 +73,9 @@ func init() {
 		}
 	}
 
+	pflag.CommandLine.SetNormalizeFunc(func(f *pflag.FlagSet, name string) pflag.NormalizedName {
+		return pflag.NormalizedName(strings.ReplaceAll(name, "_", "-"))
+	})
 	conf.AddToFlagSet(pflag.CommandLine)
 
 	pflag.Parse()
@@ -95,6 +99,7 @@ func main() {
 	qg := inputs.NewQueryGenerator(useCaseMatrix)
 	err := qg.Generate(conf)
 	if err != nil {
-		fmt.Printf("error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
 	}
 }
